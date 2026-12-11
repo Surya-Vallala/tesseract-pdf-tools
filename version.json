@@ -1,12 +1,11 @@
 {
-  "version": "1.7.2",
-  "file": "TesseractPDFTools-Setup-1.7.2.exe",
+  "version": "1.8.0",
+  "file": "TesseractPDFTools-Setup-1.8.0.exe",
   "size_mb": 33.8,
-  "sha256": "ca3e767d940c8d998ab064ea9becd197e3789f3ae5c8d24f9ca525252cc93202",
-  "date": "2026-11-21",
+  "sha256": "aa70f6a46b07de32b756816b738baa9fbe009cf4d416126bf4721b1bbb3905a5",
+  "date": "2026-12-11",
   "notes": [
-    "HEIC photos (iPhone and many Android phones): open them, combine them, or insert them as pictures",
-    "Remove Recognized Text also removes text recognised on the phone (phone app 1.10 or later)",
-    "From 1.7.1: Insert Blank Pages… (Pages menu, Insert menu, or right-click a page)"
+    "Text recognition (OCR) removed: Recognize Text and Remove Recognized Text are gone, as in the phone app. Select Text, Copy, Find and Export Text still work on text a PDF already has",
+    "Same features as the phone app 1.10.1"
   ]
 }
