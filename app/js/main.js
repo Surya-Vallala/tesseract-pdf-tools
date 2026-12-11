@@ -12,17 +12,16 @@ import { openTools, openPageImages } from "./tools.js";
 import { engine } from "./engine.js";
 import { importDrawings, syncSketchVisibility, applyCommentVisibility } from "./interop.js";
 import { pickFiles, onIncomingFiles, isAndroidApp, settings } from "./platform.js";
-import { fetchUpdateInfo, installUpdate, newerThan } from "./native.js";
+import { aboutUpdatesHTML, bindAboutUpdates, startUpdates } from "./updates.js";
 import { scanPages } from "./scan.js";
 import { picsOf } from "./pics.js";
 import * as recovery from "./recovery.js";
 import { openFind, closeFind, findDocChanged } from "./find.js";
 import { openPrint } from "./print.js";
-import { fileOcrPages } from "./ocrlayer.js";
 import { rememberFile, listRecent, recentFile, forgetRecent, clearRecent, when } from "./recent.js";
 import { hydrateIcons, initHistory, pushLayer, closeLayer, confirmDialog, choiceDialog, passwordDialog, toast, busy, openMenu, openSheet, h, esc, icon, switchHTML } from "./ui.js";
 
-const APP_VERSION = "1.10.0";
+const APP_VERSION = "1.10.1";
 const $ = (id) => document.getElementById(id);
 
 const home = $("home");
@@ -909,11 +908,6 @@ async function restoreCopy(rec) {
     if (!s || !s.oc || !meta.oc) continue;
     for (const [gid, on] of meta.oc) { try { s.oc.setVisibility(gid, on, false); } catch (e) { /* gone */ } }
   }
-  for (const { meta } of parts) {
-    const s = doc.sources.get(ids.get(meta.id));
-    if (s && meta.ocr) s.ocr = meta.ocr; // text recognised before the app closed
-  }
-  for (const s of doc.sources.values()) if (s.kind === "pdf" && doc.pages.some((p) => p.dropOcr && p.src === s.id)) await fileOcrPages(s);
   syncSketchVisibility(doc);
   doc.commentsVisible = rec.commentsVisible !== false;
   if (!doc.commentsVisible) await applyCommentVisibility(doc);
@@ -978,106 +972,19 @@ $("btnAbout").addEventListener("click", () => {
       <a class="mail" href="mailto:${SUPPORT_EMAIL}?subject=${subject}">${SUPPORT_EMAIL}</a>
       <a class="btn primary" href="mailto:${SUPPORT_EMAIL}?subject=${subject}">Email Tesseract Studio</a>
     </section>
-    ${isAndroidApp ? `<section class="about-card">
-      <p class="lbl">Updates</p>
-      <p>You have version ${APP_VERSION}. The app looks for a newer version once a day and asks before updating. None of your files are sent.</p>
-      <button type="button" role="switch" class="switch-row about-switch" data-auto aria-checked="${autoUpdates()}"><span class="grow">Look for updates every day</span>${switchHTML(autoUpdates())}</button>
-      <button class="btn" type="button" data-update>Check now</button>
-    </section>` : ""}
+    ${aboutUpdatesHTML(APP_VERSION)}
     <p class="muted" style="text-align:center">Tesseract PDF Tools ${APP_VERSION}${isAndroidApp ? " for Android" : ""}</p>
   </div>`);
   const sheet = openSheet({ title: "About", body });
-  const upd = body.querySelector("[data-update]");
-  if (upd) upd.addEventListener("click", () => { sheet.close(); checkForUpdates(); });
-  const auto = body.querySelector("[data-auto]");
-  if (auto) auto.addEventListener("click", () => {
-    const on = !autoUpdates();
-    settings.set("update-auto", on);
-    auto.setAttribute("aria-checked", on);
-    auto.querySelector(".switch").classList.toggle("on", on);
-  });
+  bindAboutUpdates(body, sheet);
 });
 
-/* ---------- Android app: updates, looked for once a day ---------- */
+/* ---------- updates ---------- */
 
+// Chrome checks for a new web app once a day (below). The Android app's own update check lives in
+// updates.js, which the Google Play build leaves out.
 const UPDATE_EVERY = 24 * 3600 * 1000;
-const autoUpdates = () => settings.get("update-auto", true) !== false;
-
-/** Looks for a newer version. auto: the daily look, which stays quiet unless there is one. */
-async function checkForUpdates({ auto = false } = {}) {
-  let info;
-  const b = auto ? null : busy("Checking for updates…");
-  try {
-    info = await fetchUpdateInfo();
-    settings.set("update-checked", Date.now());
-  } catch (e) {
-    console.warn(e);
-    if (!auto) toast("Couldn't check for updates. Check your internet connection and try again.", { ms: 6000 });
-    return;
-  } finally {
-    if (b) b.close();
-  }
-  if (!newerThan(info.version, APP_VERSION)) {
-    if (!auto) toast(`You have the latest version (${APP_VERSION}).`);
-    return;
-  }
-  // working on a file: a quiet note instead of a sheet over it
-  if (auto && tabs.length) {
-    toast(`Version ${info.version} of the app is ready.`, { ms: 12000, action: { label: "Update", fn: () => offerUpdate(info) } });
-    return;
-  }
-  offerUpdate(info);
-}
-
-/** Once a day, when the app opens or comes back on screen. */
-function dailyUpdateCheck() {
-  if (!isAndroidApp || !autoUpdates() || document.visibilityState !== "visible") return;
-  const now = Date.now();
-  if (now - settings.get("update-checked", 0) < UPDATE_EVERY) return;
-  if (now - settings.get("update-tried", 0) < 3600 * 1000) return; // offline: try again in an hour
-  settings.set("update-tried", now);
-  checkForUpdates({ auto: true }).catch((e) => console.warn(e));
-}
-if (isAndroidApp) {
-  setTimeout(dailyUpdateCheck, 4000);
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") setTimeout(dailyUpdateCheck, 1500); });
-}
-
-function offerUpdate(info) {
-  const notes = Array.isArray(info.notes) ? info.notes.slice(0, 8) : [];
-  const body = h(`<div>
-    <p style="margin-top:0">Version ${esc(info.version)} is ready${info.size_mb ? ` (${esc(String(info.size_mb))} MB)` : ""}. You have ${APP_VERSION}.</p>
-    ${notes.length ? `<ul class="save-notes">${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
-    <p class="muted" style="font-size:13px">Android will ask you to confirm the update. Your settings and My blocks stay.</p>
-  </div>`);
-  const foot = h(`<div class="foot-row">
-    <button class="btn" type="button" data-later>Later</button>
-    <button class="btn primary" type="button" data-now>Update now</button>
-  </div>`);
-  const sheet = openSheet({ title: "Update available", body, foot });
-  foot.querySelector("[data-later]").addEventListener("click", () => sheet.close());
-  foot.querySelector("[data-now]").addEventListener("click", async () => {
-    if (cur && cur.doc.dirty) {
-      toast("Save or close your file first, then update.", { ms: 5000 });
-      return;
-    }
-    sheet.close();
-    const d = busy("Downloading the update…");
-    try {
-      await installUpdate(info, (p) => {
-        if (p.total > 0) d.set(`Downloading the update… ${Math.min(99, Math.round((p.done / p.total) * 100))}%`);
-      });
-    } catch (e) {
-      console.warn(e);
-      const code = e && e.code;
-      toast(code === "NO_PERMISSION" ? "To update, allow Tesseract PDF to install apps, then tap Update now again."
-        : code === "BAD_FILE" ? "The download was damaged. Try again."
-        : "The update couldn't be downloaded. Check your internet connection and try again.", { ms: 7000 });
-    } finally {
-      d.close();
-    }
-  });
-}
+startUpdates({ version: APP_VERSION, hasOpenFile: () => tabs.length > 0, isDirty: () => !!(cur && cur.doc.dirty) });
 
 $("btnInstall").addEventListener("click", async () => {
   if (!installEvent) return;

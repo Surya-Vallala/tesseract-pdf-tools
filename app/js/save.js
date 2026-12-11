@@ -1,5 +1,5 @@
 // Building the finished PDF: pages, your drawings (as PDF layers), comments (as standard
-// PDF comments), the watermark and recognised text. Then the permanent blur and the password.
+// PDF comments), and the watermark. Then the permanent blur and the password.
 import { libDoc, baseName, FULL, imagePageSize } from "./doc.js";
 import { cropUserRect } from "./render.js";
 import { pageGeom, mul, inv, apply, rot } from "./geom.js";
@@ -10,7 +10,6 @@ import { wmAppliesTo, wmLayout } from "./watermark.js";
 import { filterContent } from "./contentfilter.js";
 import { engine } from "./engine.js";
 import { layersEdited } from "./layers.js";
-import { stripOcrLayer, OCR_KEY } from "./ocrlayer.js";
 import { openSheet, h, esc, icon, busy, toast, segmented } from "./ui.js";
 import { canShareFiles, shareFiles, downloadFile, downloadFiles, settings } from "./platform.js";
 import { rememberFile } from "./recent.js";
@@ -185,52 +184,6 @@ async function textOps(B, R, t, m) {
   const shift = t.anchor === "start" ? 0 : t.anchor === "end" ? -w : -w / 2;
   const cm = mul(m, mul([c, sn, -sn, c, t.x, t.y], [w, 0, 0, -hgt, shift, hgt / 2]));
   return `q ${op}${cm.map(fmt).join(" ")} cm ${R.xobj(ref)} Do Q\n`;
-}
-
-function glyphlessFont(B) {
-  if (B.glyphless) return B.glyphless;
-  const { ctx } = B;
-  const { PDFString } = window.PDFLib;
-  const ttf = Uint8Array.from(atob(GLYPHLESS_B64), (c) => c.charCodeAt(0));
-  const file = ctx.register(ctx.flateStream(ttf, { Length1: ttf.length }));
-  const desc = ctx.register(ctx.obj({ Type: "FontDescriptor", FontName: "GlyphLessFont", Flags: 5, FontBBox: [0, 0, 500, 1000], ItalicAngle: 0, Ascent: 1000, Descent: 0, CapHeight: 1000, StemV: 80, FontFile2: file }));
-  const map = new Uint8Array(131072);
-  for (let i = 1; i < map.length; i += 2) map[i] = 1;
-  const cidToGid = ctx.register(ctx.flateStream(map));
-  const cid = ctx.register(ctx.obj({
-    Type: "Font", Subtype: "CIDFontType2", BaseFont: "GlyphLessFont",
-    CIDSystemInfo: { Registry: PDFString.of("Adobe"), Ordering: PDFString.of("Identity"), Supplement: 0 },
-    FontDescriptor: desc, DW: 500, CIDToGIDMap: cidToGid
-  }));
-  let cmap = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def /CMapType 2 def\n1 begincodespacerange <0000> <FFFF> endcodespacerange\n";
-  for (let b = 0; b < 256; b += 100) {
-    const n = Math.min(100, 256 - b);
-    cmap += `${n} beginbfrange\n`;
-    for (let i = b; i < b + n; i++) {
-      const hh = i.toString(16).padStart(2, "0").toUpperCase();
-      cmap += `<${hh}00> <${hh}FF> <${hh}00>\n`;
-    }
-    cmap += "endbfrange\n";
-  }
-  cmap += "endcmap CMapName currentdict /CMap defineresource pop end end\n";
-  const tu = ctx.register(ctx.flateStream(cmap));
-  B.glyphless = ctx.register(ctx.obj({ Type: "Font", Subtype: "Type0", BaseFont: "GlyphLessFont", Encoding: "Identity-H", DescendantFonts: [cid], ToUnicode: tu }));
-  return B.glyphless;
-}
-
-function ocrOps(B, R, ocr, m) {
-  const key = R.add("Font", "TPTO", B.glyphless || glyphlessFont(B), "ocrfont");
-  let s = "BT 3 Tr\n";
-  for (const w of ocr.words) {
-    const chars = [...w.t].filter((ch) => ch.codePointAt(0) <= 0xffff);
-    if (!chars.length) continue;
-    const hgt = Math.max(0.1, w.y1 - w.y0);
-    const hx = (w.x1 - w.x0) / (chars.length * 0.5);
-    const tm = mul(m, [hx, 0, 0, -hgt, w.x0, w.y1 - hgt * 0.2]);
-    const hex = chars.map((ch) => ch.codePointAt(0).toString(16).padStart(4, "0")).join("");
-    s += `${key} 1 Tf ${tm.map(fmt).join(" ")} Tm <${hex}> Tj\n`;
-  }
-  return s + "ET\n";
 }
 
 async function watermarkOps(B, R, spec, d2u, dw, dh) {
@@ -686,7 +639,7 @@ export async function buildPdf(doc, pages, { layers = "all", comments = true, ti
   const { PDFDocument, PDFName, PDFNumber, PDFArray, PDFDict, PDFNull, PDFObjectCopier, PDFPage, PDFHexString, PDFString, PDFRef, StandardFonts, degrees } = L;
   const out = await PDFDocument.create({ updateMetadata: false });
   const ctx = out.context;
-  const B = { out, ctx, helv: await out.embedFont(StandardFonts.Helvetica), helvB: await out.embedFont(StandardFonts.HelveticaBold), glyphless: null,
+  const B = { out, ctx, helv: await out.embedFont(StandardFonts.Helvetica), helvB: await out.embedFont(StandardFonts.HelveticaBold),
     doc, states: null, picRefs: new Map(), lookRefs: new Map() };
   const visibleOnly = layers === "visible";
   const states = new Map();
@@ -772,7 +725,6 @@ export async function buildPdf(doc, pages, { layers = "all", comments = true, ti
         if (st.hiddenOut.size) stripHidden(ctx, leaf, makeOcHidden(ctx, st.hiddenOut), visited);
       }
       if (s.imported || s.sketch) dropOldDrawings(ctx, leaf, s.imported, doc);
-      if (p.dropOcr) stripOcrLayer(ctx, leaf); // recognised text that came with the file, removed
       if (!comments) stripMarkupAnnots(ctx, leaf);
       page = PDFPage.of(leaf, ref, out);
       out.addPage(page);
@@ -811,11 +763,10 @@ export async function buildPdf(doc, pages, { layers = "all", comments = true, ti
     // Everything we add to the page
     const leaf = page.node;
     const g = pageGeom(doc, p);
-    const ocr = !p.hideOcr && s.ocr && s.ocr[p.index];
     const wantsWM = doc.watermark && wmAppliesTo(doc.watermark, p.key);
     const marks = p.items.filter((it) => (it.kind === "ink" || it.kind === "shape" || (it.kind === "pic" && !it.flat)) && (!visibleOnly || drawLayerVisible.get(it.layer) !== false));
     const flat = p.items.filter((it) => it.kind === "pic" && it.flat);
-    if (marks.length || flat.length || wantsWM || (ocr && ocr.words.length) || (comments && p.items.some((it) => it.kind === "comment"))) {
+    if (marks.length || flat.length || wantsWM || (comments && p.items.some((it) => it.kind === "comment"))) {
       leaf.normalize();
       const R = new Res(B, leaf.lookup(PDFName.of("Resources"), PDFDict));
       let ops = "";
@@ -840,15 +791,6 @@ export async function buildPdf(doc, pages, { layers = "all", comments = true, ti
         await addDrawing(B, leaf, page.ref, it, g, m, layerRef(it.layer), author, s);
       }
       if (ops) leaf.addContentStream(ctx.register(ctx.flateStream(ops)));
-      if (ocr && ocr.words.length) {
-        // recognised text: its own form and stream, marked, so either app can remove it again
-        const om = mul(m, inv(rot(ocr.R || 0, g.W, g.H)));
-        const ores = ctx.obj({});
-        const form = ctx.register(ctx.flateStream(ocrOps(B, new Res(B, ores), ocr, om),
-          { Type: "XObject", Subtype: "Form", BBox: [-100000, -100000, 100000, 100000], Resources: ores, [OCR_KEY]: true }));
-        const name = R.add("XObject", "TPTOcr", form);
-        leaf.addContentStream(ctx.register(ctx.flateStream(`q ${name} Do Q`)));
-      }
       if (comments) {
         for (const it of p.items) if (it.kind === "comment") await addComment(B, leaf, page.ref, it, g.unit, m);
       }

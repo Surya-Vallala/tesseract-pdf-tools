@@ -1,7 +1,6 @@
 // Find text: a bar in place of the top bar. Looks through the file's own text and through text
-// recognised on scanned pages, highlights every match on the pages shown, and steps through them.
+// highlights every match on the pages shown, and steps through them.
 import { h, icon, pushLayer, closeLayer } from "./ui.js";
-import { fileOcrPages } from "./ocrlayer.js";
 
 let open = null; // the bar that is open: { close(), refresh() }
 
@@ -14,7 +13,7 @@ export function closeFind() {
   if (open) open.close();
 }
 
-/** The document changed (pages added, removed, text recognised): search again. */
+/** The document changed (pages added or removed): search again. */
 export function findDocChanged() {
   if (open) open.refresh();
 }
@@ -45,10 +44,7 @@ function normalQuery(q) {
 /** The searchable text of a page, item by item in the order of its text layer's spans. */
 async function pageText(doc, p) {
   const s = doc.src(p);
-  const ocr = !p.hideOcr && s.ocr && s.ocr[p.index];
-  if (ocr && ocr.words.length) return ocr.words.map((w) => w.t + " ");
   if (s.kind !== "pdf" || !s.pdf) return null;
-  if (p.dropOcr && (await fileOcrPages(s)).has(p.index)) return null;
   const page = await s.pdf.getPage(p.index + 1);
   const tc = await page.getTextContent();
   // pdf.js's text layer makes one span for each item that has a string

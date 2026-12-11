@@ -108,9 +108,8 @@ export class Viewer {
       if (it) {
         old.delete(p.key);
         const changed = it.p.rot !== p.rot || JSON.stringify(it.p.crop) !== JSON.stringify(p.crop) || it.fit !== this.fitOf(p);
-        const textGone = !!it.p.hideOcr !== !!p.hideOcr || !!it.p.dropOcr !== !!p.dropOcr; // recognised text removed or back
         it.p = p;
-        if (changed) { this.resetPicture(it); this.dropText(it); } else if (textGone) this.dropText(it);
+        if (changed) { this.resetPicture(it); this.dropText(it); }
         it.ovVer = -1;
       } else {
         const el = document.createElement("div");
@@ -238,30 +237,9 @@ export class Viewer {
     if (it.text || it.textPending || !this.doc) return;
     const doc = this.doc;
     const s = doc.src(it.p);
-    const ocr = !it.p.hideOcr && s.ocr && s.ocr[it.p.index];
     it.textPending = true;
     try {
-      if (ocr && ocr.words.length) {
-        const wrapper = document.createElement("div");
-        wrapper.className = "tl-wrap ocr-layer";
-        const ctx = (this.measureCtx ||= document.createElement("canvas").getContext("2d"));
-        const frag = document.createDocumentFragment();
-        for (const w of ocr.words) {
-          const hgt = Math.max(1, w.y1 - w.y0);
-          const fs = hgt * 0.92;
-          ctx.font = `${100}px sans-serif`;
-          const mw = ctx.measureText(w.t).width * fs / 100 || 1;
-          const sp = document.createElement("span");
-          sp.textContent = w.t + " ";
-          sp.style.cssText = `left:${w.x0}px;top:${w.y0}px;font-size:${fs}px;transform:scaleX(${((w.x1 - w.x0) / mw).toFixed(4)})`;
-          frag.appendChild(sp);
-        }
-        wrapper.appendChild(frag);
-        it.text = { wrapper, kind: "ocr", R: ocr.R || 0, divs: [...wrapper.children] };
-      } else if (s.kind === "pdf" && it.p.dropOcr && s.ocrPages && s.ocrPages.has(it.p.index)) {
-        it.text = { empty: true }; // its recognised text was removed (a scanned page has no other text)
-        return;
-      } else if (s.kind === "pdf") {
+      if (s.kind === "pdf") {
         const page = await s.pdf.getPage(it.p.index + 1);
         const g = this.geom(it);
         const vp = page.getViewport({ scale: 1, rotation: g.R });
@@ -298,11 +276,6 @@ export class Viewer {
     if (!t || !t.wrapper) return;
     const g = this.geom(it);
     const s = it.w / g.dw;
-    if (t.kind === "ocr") {
-      const m = mul(S(s), mul(g.b2d, inv(rot(t.R, g.W, g.H))));
-      t.wrapper.style.transform = `matrix(${m.join(",")})`;
-      return;
-    }
     const c = g.crop;
     const R = rot(g.R, g.W, g.H);
     const a = apply(R, c.x0 * g.W, c.y0 * g.H), b = apply(R, c.x1 * g.W, c.y1 * g.H);

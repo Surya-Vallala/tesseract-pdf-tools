@@ -1,4 +1,4 @@
-// The Tools tab: password, watermark, reduce size, split, recognise text, save text, save images.
+// The Tools tab: password, watermark, reduce size, split, save text, save images.
 import { h, esc, icon, openSheet, segmented, toast, busy, confirmDialog, openMenu } from "./ui.js";
 import { pickFiles, settings } from "./platform.js";
 import { engine, preloadEngine } from "./engine.js";
@@ -8,8 +8,6 @@ import { baseName } from "./doc.js";
 import { pageGeom } from "./geom.js";
 import { drawPage } from "./render.js";
 import { wmSVG } from "./watermark.js";
-import { LANGS, langReady, downloadLang, recognize, documentText } from "./ocr.js";
-import { fileOcrPages } from "./ocrlayer.js";
 
 
 const TOOLS = [
@@ -19,8 +17,6 @@ const TOOLS = [
   { id: "watermark", icon: "watermark", title: "Watermark", text: "Text or a logo across the pages" },
   { id: "reduce", icon: "compress", title: "Reduce file size", text: "Smaller files for WhatsApp and email" },
   { id: "split", icon: "split", title: "Split into files", text: "By page ranges, or every page" },
-  { id: "ocr", icon: "ocr", title: "Recognise text (OCR)", text: "Make scanned pages searchable and copyable" },
-  { id: "rmocr", icon: "ocroff", title: "Remove recognised text", text: "Take out text that text recognition added" },
   { id: "text", icon: "textfile", title: "Save text", text: "All the text in a .txt file" },
   { id: "pageimg", icon: "pagepic", title: "Save pages as pictures", text: "JPEG or PNG of a page, or of every page" }
 ];
@@ -49,7 +45,7 @@ function runTool(id, ctx) {
     toast("This PDF is password-protected and couldn't be unlocked here. Connect to the internet once, then open it again.", { ms: 6000 });
     return;
   }
-  ({ password: openPassword, watermark: openWatermark, reduce: openReduce, split: openSplit, ocr: openOcr, rmocr: openRemoveOcr, text: saveText, pageimg: openPageImages })[id](ctx);
+  ({ password: openPassword, watermark: openWatermark, reduce: openReduce, split: openSplit, text: saveText, pageimg: openPageImages })[id](ctx);
 }
 
 /* ---------- Save pages as pictures ---------- */
@@ -576,111 +572,26 @@ function openSplit(ctx) {
   });
 }
 
-/* ---------- Recognise text ---------- */
-
-async function openOcr(ctx) {
-  const doc = ctx.doc();
-  const chosen = new Set(["eng"]);
-  let scope = "all";
-  const body = h(`<div><p class="note" style="margin-top:0">Reads scanned pages so you can search, select and copy their text. It all happens on this phone.</p>
-    <div class="group-label">Languages</div><div data-langs></div>
-    <div class="group-label">Pages</div><div data-scope></div></div>`);
-  const langsBox = body.querySelector("[data-langs]");
-  const renderLangs = async () => {
-    langsBox.innerHTML = "";
-    for (const l of LANGS) {
-      const ready = await langReady(l.code);
-      const row = h(`<div class="lang-row"><label><input type="checkbox" ${chosen.has(l.code) ? "checked" : ""}><span>${l.name}</span></label>${ready ? `<small>Ready</small>` : `<button type="button" class="btn small outline">Download · ${l.mb} MB</button>`}</div>`);
-      row.querySelector("input").addEventListener("change", (e) => { if (e.target.checked) chosen.add(l.code); else chosen.delete(l.code); });
-      const dl = row.querySelector("button");
-      if (dl) dl.addEventListener("click", async () => {
-        dl.disabled = true;
-        dl.textContent = "Downloading…";
-        try { await downloadLang(l.code); chosen.add(l.code); } catch (e) { toast("The download didn't finish. Check your internet and try again."); }
-        renderLangs();
-      });
-      langsBox.appendChild(row);
-    }
-  };
-  await renderLangs();
-  body.querySelector("[data-scope]").appendChild(segmented([{ value: "all", label: `All ${doc.pages.length} pages` }, { value: "one", label: "This page" }], scope, (v) => { scope = v; }));
-  const foot = h(`<div class="foot-row"><button class="btn primary" type="button" data-ok>Recognise text</button></div>`);
-  const sheet = openSheet({ title: "Recognise text", body, foot });
-  foot.querySelector("[data-ok]").addEventListener("click", async () => {
-    const langs = LANGS.map((l) => l.code).filter((c) => chosen.has(c));
-    if (!langs.length) { toast("Choose at least one language."); return; }
-    sheet.close();
-    const b = busy("Getting the languages ready…");
-    try {
-      for (const c of langs) if (!(await langReady(c))) { b.set(`Downloading ${LANGS.find((l) => l.code === c).name}…`); await downloadLang(c); }
-      const pages = scope === "all" ? doc.pages : [doc.pages[Math.max(0, ctx.currentIndex())]];
-      const r = await recognize(doc, pages, langs, (t) => b.set(t));
-      // the new text replaces any recognised earlier, here or in the file
-      for (const p of pages) {
-        const s = doc.src(p);
-        if (!(s.ocr && s.ocr[p.index])) continue;
-        delete p.hideOcr;
-        if (s.kind === "pdf" && (await fileOcrPages(s)).has(p.index)) p.dropOcr = true;
-      }
-      b.close();
-      doc.dirty = true;
-      ctx.textChanged(pages);
-      toast(r.withText ? `Text recognised on ${r.withText} page${r.withText === 1 ? "" : "s"}. Press and hold on text to select it.` : "No text was found on these pages.", { ms: 6000 });
-    } catch (e) {
-      b.close();
-      console.error(e);
-      toast(navigator.onLine === false ? "This needs the internet the first time, to download the text reader." : "Text recognition didn't work. Try again.", { ms: 6000 });
-    }
-  });
-}
-
-/* ---------- Remove recognised text ---------- */
-
-async function openRemoveOcr(ctx) {
-  const doc = ctx.doc();
-  const b = busy("Looking for recognised text…");
-  const found = [];
-  try {
-    for (const p of doc.pages) {
-      const s = doc.src(p);
-      const here = !p.hideOcr && s.ocr && s.ocr[p.index] && s.ocr[p.index].words.length;
-      const inFile = s.kind === "pdf" && !p.dropOcr && (await fileOcrPages(s)).has(p.index);
-      if (here || inFile) found.push(p);
-    }
-  } finally {
-    b.close();
-  }
-  if (!found.length) {
-    toast("This file has no recognised text to remove.", { ms: 4000 });
-    return;
-  }
-  const n = found.length;
-  const current = doc.pages[Math.max(0, Math.min(doc.pages.length - 1, ctx.currentIndex()))];
-  let scope = "all";
-  const opts = [{ value: "all", label: n === doc.pages.length ? `All ${n} page${n === 1 ? "" : "s"}` : `The ${n} page${n === 1 ? "" : "s"} with it` }];
-  if (n > 1 && found.includes(current)) opts.push({ value: "one", label: `Page ${doc.pages.indexOf(current) + 1}` });
-  const body = h(`<div><p class="note" style="margin-top:0">Takes out the invisible text that text recognition put over scanned pages, for example to recognise it again in another language. The pages look the same.</p>
-    <div class="group-label">Pages</div><div data-scope></div></div>`);
-  body.querySelector("[data-scope]").appendChild(segmented(opts, scope, (v) => { scope = v; }));
-  const foot = h(`<div class="foot-row"><button class="btn" type="button" data-cancel>Cancel</button><button class="btn primary" type="button" data-ok>Remove</button></div>`);
-  const sheet = openSheet({ title: "Remove recognised text", body, foot });
-  foot.querySelector("[data-cancel]").addEventListener("click", () => sheet.close());
-  foot.querySelector("[data-ok]").addEventListener("click", async () => {
-    const pages = scope === "one" ? [current] : found;
-    sheet.close();
-    doc.commit();
-    for (const p of pages) {
-      const s = doc.src(p);
-      if (s.ocr && s.ocr[p.index]) p.hideOcr = true;
-      if (s.kind === "pdf" && (await fileOcrPages(s)).has(p.index)) p.dropOcr = true;
-    }
-    ctx.textChanged(pages);
-    ctx.changed();
-    toast(`Recognised text removed from ${pages.length} page${pages.length === 1 ? "" : "s"}. Undo brings it back.`, { ms: 5000 });
-  });
-}
-
 /* ---------- Save text and images ---------- */
+
+/** All the text in the document, page by page. */
+async function documentText(doc) {
+  const parts = [];
+  for (let i = 0; i < doc.pages.length; i++) {
+    const p = doc.pages[i];
+    const s = doc.src(p);
+    let text = "";
+    if (s.kind === "pdf") {
+      try {
+        const page = await s.pdf.getPage(p.index + 1);
+        const tc = await page.getTextContent();
+        text = tc.items.map((it) => (it.str || "") + (it.hasEOL ? "\n" : "")).join("").replace(/[ \t]+\n/g, "\n").trim();
+      } catch (e) { text = ""; }
+    }
+    parts.push(`Page ${i + 1}\n\n${text || "(no text found)"}`);
+  }
+  return parts.join("\n\n\n");
+}
 
 async function saveText(ctx) {
   const doc = ctx.doc();
@@ -690,7 +601,7 @@ async function saveText(ctx) {
     b.close();
     const file = new File([text], `${doc.name}.txt`, { type: "text/plain" });
     const empty = !/[^\s]/.test(text.replace(/Page \d+|\(no text found\)/g, ""));
-    openResultSheet("Text ready", [file], empty ? "No text was found. For scanned pages, use Recognise text first." : "");
+    openResultSheet("Text ready", [file], empty ? "No text was found. Scanned pages are pictures, so they have no text to save." : "");
   } catch (e) {
     b.close();
     toast("The text couldn't be saved. Try again.");

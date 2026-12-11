@@ -132,7 +132,6 @@ async function writeNow(doc) {
       m.key = `${id}/s${s.id}`;
       want(m.key, s.blob);
     }
-    if (s.ocr) m.ocr = s.ocr; // recognised text
     sources.push(m);
   }
   const pics = [];
