@@ -2,6 +2,7 @@
 import { h, esc, icon, openSheet, promptDialog, openMenu, pushLayer, closeLayer, toast, confirmDialog } from "./ui.js";
 import { settings } from "./platform.js";
 import { sizeLeader } from "./markup.js";
+import { hasNoteBox, cloudBox } from "./shapes.js";
 
 const TYPE_LABEL = { box: "Box", free: "Freehand", leader: "Leader" };
 const TYPE_ICON = { box: "box", free: "free", leader: "leader" };
@@ -41,7 +42,13 @@ export async function editComment(doc, page, id, onChange) {
   doc.commit();
   item.text = v.trim();
   item.modified = Date.now();
-  if (item.ctype === "leader") sizeLeader(item);
+  if (item.note === "none") item.note = "hidden"; // it has a comment now
+  if (hasNoteBox(item)) {
+    const above = item.ctype !== "leader" && item.ty + item.th <= cloudBox(item).y0 + 1e-6;
+    const bottom = item.ty + item.th;
+    sizeLeader(item);
+    if (above) item.ty = bottom - item.th; // the box grows upward, away from the cloud
+  }
   onChange();
 }
 
@@ -130,7 +137,7 @@ export async function openCommentsList(doc, { onGo, onChange, onToggle }) {
         const it = r.item;
         li = h(`<li><button type="button" class="comment-row"><span class="ctype" style="background:${it.color}">${icon(TYPE_ICON[it.ctype])}</span>
           <span class="ctext"><small>Page ${r.index + 1} · ${TYPE_LABEL[it.ctype]} · ${esc(it.author || "")} · ${esc(when(it.modified || it.created))}</small><span></span></span></button></li>`);
-        li.querySelector(".ctext > span").textContent = it.text;
+        li.querySelector(".ctext > span").textContent = it.text || "Review cloud, no comment";
       } else {
         const col = r.color && r.color.length >= 3 ? `rgb(${r.color[0]},${r.color[1]},${r.color[2]})` : "#6B6B66";
         li = h(`<li><button type="button" class="comment-row"><span class="ctype" style="background:${col}">${icon("comment")}</span>

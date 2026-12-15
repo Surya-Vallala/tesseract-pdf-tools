@@ -5,7 +5,7 @@ import { newId } from "./doc.js";
 import { apply, inv, bbox, distToPolyline, distToSeg } from "./geom.js";
 import {
   PEN_KIND, PEN_COLORS, HIGHLIGHT_COLORS, COMMENT_COLORS, SHAPE_NAMES, thickFactor, levelOf, levelForWidth, levelPx,
-  inkDrawable, shapeDrawable, commentDrawable, drawableToSVG, drawableFor, itemBounds,
+  inkDrawable, shapeDrawable, commentDrawable, drawableToSVG, drawableFor, itemBounds, hasNoteBox, placeNoteBox,
   smoothPoints, thinPoints, blockMatrix, shapeFrame, curveControl, fillOf
 } from "./shapes.js";
 import { LINE_KINDS, LABEL_KINDS, CLOSED_KINDS } from "./dgeom.js";
@@ -50,6 +50,7 @@ export class Markup {
     this.eraser = settings.get("eraser", { size: 28, mode: "whole" });
     this.shape = settings.get("shape", { shape: "rect", color: "#1565C0", thick: "medium", fill: false, sides: 6 });
     this.comment = settings.get("comment", { ctype: "box", color: COMMENT_COLORS[0], cloud: true });
+    if (!this.comment.note) this.comment.note = "hidden";
     this.penSeen = false;
     this.sel = null; // { key, id }
     this.g = null;   // current gesture
@@ -201,6 +202,11 @@ export class Markup {
         const cl = h(`<button type="button" role="switch" aria-checked="${this.comment.cloud}" class="chip-btn toggle tight${this.comment.cloud ? " on" : ""}"><span>Cloud</span></button>`);
         cl.addEventListener("click", () => { this.comment.cloud = !this.comment.cloud; this.savePrefs(); this.renderOptions(); });
         o.appendChild(cl);
+        const nseg = segmented([
+          { value: "none", label: "No note" }, { value: "visible", label: "Visible" }, { value: "hidden", label: "Hidden" }
+        ], this.comment.note, (v) => { this.comment.note = v; this.savePrefs(); this.renderOptions(); }, { label: "Note" });
+        nseg.classList.add("tight", "note-seg");
+        o.appendChild(nseg);
       }
     } else if (tool === "select") {
       if (!selItem) {
@@ -1583,6 +1589,19 @@ export class Markup {
       if (!moved || Math.hypot(x1 - x0, y1 - y0) < unit * 0.01) { tx = x0 + unit * 0.05; ty = y0 - unit * 0.06; }
       draft = { kind: "comment", ctype: "leader", color, w, ax: x0, ay: y0, tx, ty, tw: unit * 0.1, th: unit * 0.02, fs: Math.max(unit * 0.011, 7) };
     }
+    if (draft.ctype !== "leader") {
+      draft.note = this.comment.note || "hidden";
+      if (draft.note === "visible") { draft.tw = unit * 0.1; draft.th = unit * 0.02; draft.fs = Math.max(unit * 0.011, 7); placeNoteBox(draft, unit); }
+    }
+    if (draft.note === "none") {
+      // a review cloud with no comment: nothing to type
+      this.viewer.setLive(p.key, "");
+      const now = Date.now();
+      this.doc.commit();
+      p.items.push({ ...draft, id: newId("c"), text: "", author: settings.get("author", ""), created: now, modified: now });
+      this.changed();
+      return;
+    }
     this.viewer.setLive(p.key, drawableToSVG(commentDrawable(draft.ctype === "leader" ? { ...draft, text: "" } : draft, unit)));
     const author = await this.askAuthor();
     if (author == null) { this.viewer.setLive(p.key, ""); return; }
@@ -1591,7 +1610,7 @@ export class Markup {
       if (text == null || !text.trim()) return;
       const now = Date.now();
       const item = { ...draft, id: newId("c"), text: text.trim(), author, created: now, modified: now };
-      if (item.ctype === "leader") sizeLeader(item);
+      if (hasNoteBox(item)) { sizeLeader(item); if (item.ctype !== "leader") placeNoteBox(item, unit); }
       this.doc.commit();
       p.items.push(item);
       this.changed();
@@ -1656,12 +1675,14 @@ export function shiftItem(it, dx, dy) {
   if (it.kind === "pic") shiftPic(it, dx, dy);
   else if (it.kind === "ink" || (it.kind === "comment" && it.ctype === "free")) {
     for (let i = 0; i < it.pts.length; i += 2) { it.pts[i] += dx; it.pts[i + 1] += dy; }
+    if (it.kind === "comment" && it.tx != null) { it.tx += dx; it.ty += dy; }
   } else if (it.kind === "shape") {
     it.x1 += dx; it.y1 += dy; it.x2 += dx; it.y2 += dy;
     if (it.qx != null) { it.qx += dx; it.qy += dy; }
     if (it.pts) for (let i = 0; i < it.pts.length; i += 2) { it.pts[i] += dx; it.pts[i + 1] += dy; }
   } else if (it.kind === "blur" || (it.kind === "comment" && it.ctype === "box")) {
     it.x0 += dx; it.y0 += dy; it.x1 += dx; it.y1 += dy;
+    if (it.kind === "comment" && it.tx != null) { it.tx += dx; it.ty += dy; }
   } else if (it.kind === "comment" && it.ctype === "leader") {
     it.ax += dx; it.ay += dy; it.tx += dx; it.ty += dy;
   }

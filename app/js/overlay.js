@@ -1,7 +1,7 @@
 // What's drawn on top of each page in the viewer: your marks, blurs, comments,
 // the watermark preview and comment pins.
 import { pageGeom } from "./geom.js";
-import { drawableFor, drawableToSVG, commentAnchor } from "./shapes.js";
+import { drawableFor, drawableToSVG, commentAnchor, hasNoteBox, isBareCloud } from "./shapes.js";
 import { wmAppliesTo, wmSVG } from "./watermark.js";
 import { apply } from "./geom.js";
 import { icon } from "./ui.js";
@@ -60,12 +60,12 @@ export function renderOverlay(doc, it, { selectedId = null } = {}) {
       blurs += `<div class="blur" data-id="${item.id}" style="left:${x0}%;top:${y0}%;width:${x1 - x0}%;height:${y1 - y0}%"></div>`;
     } else if (item.kind === "comment" && doc.commentsVisible) {
       notes += `<g data-id="${item.id}">${drawableToSVG(drawableFor(item, g.unit))}</g>`;
-      if (item.ctype === "leader") {
+      if (hasNoteBox(item)) {
         const a = apply(g.b2d, item.tx, item.ty), b = apply(g.b2d, item.tx + item.tw, item.ty + item.th);
         const x0 = Math.min(a[0], b[0]) / g.dw * 100, y0 = Math.min(a[1], b[1]) / g.dh * 100;
         const x1 = Math.max(a[0], b[0]) / g.dw * 100, y1 = Math.max(a[1], b[1]) / g.dh * 100;
         pins += `<button type="button" class="pin-area" data-id="${item.id}" aria-label="Comment: ${escAttr(item.text)}" style="left:${x0}%;top:${y0}%;width:${x1 - x0}%;height:${y1 - y0}%"></button>`;
-      } else {
+      } else if (!isBareCloud(item)) {
         const [ax, ay] = commentAnchor(item);
         const d = apply(g.b2d, ax, ay);
         pins += `<button type="button" class="pin" data-id="${item.id}" aria-label="Comment: ${escAttr(item.text)}" style="left:${d[0] / g.dw * 100}%;top:${d[1] / g.dh * 100}%;background:${item.color}">${icon("comment")}</button>`;

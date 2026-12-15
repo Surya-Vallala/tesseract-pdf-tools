@@ -1,14 +1,14 @@
 {
-  "version": "1.10.1",
-  "versionCode": 11001,
-  "file": "TesseractPDF-1.10.1.apk",
-  "url": "https://surya-vallala.github.io/tesseract-pdf-tools/android/TesseractPDF-1.10.1.apk",
+  "version": "1.11.0",
+  "versionCode": 11100,
+  "file": "TesseractPDF-1.11.0.apk",
+  "url": "https://surya-vallala.github.io/tesseract-pdf-tools/android/TesseractPDF-1.11.0.apk",
   "size_mb": 11.7,
-  "sha256": "7b5ef5458fe928663d8686d79d77a62c1e6de8ba477dbca8baf7261a353f4114",
-  "date": "2026-12-11",
+  "sha256": "cda7ff3f7e4973215c4480431379799395b10c234c8ea2554b51471f54f9461c",
+  "date": "2026-12-15",
   "notes": [
-    "Text recognition (OCR) removed: Recognise text and Remove recognised text are gone; PDFs that already have text still search and copy",
-    "Copies of opened files are kept out of Android backup and phone-to-phone transfer",
+    "Comments: new Note choice for Box and Freehand comments: No note for a plain revision cloud, Visible to show the text on the page in a box with an arrow, or Hidden for the comment icon as before",
+    "From 1.10.1: text recognition removed; copies of opened files kept out of Android backup",
     "Same features as the Google Play version"
   ]
 }

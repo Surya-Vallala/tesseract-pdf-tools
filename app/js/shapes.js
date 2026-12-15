@@ -332,6 +332,58 @@ export function inkDrawable(it) {
   return { paths: [{ cmds, stroke: it.color, w: it.w, opacity, multiply: !!k.multiply, cap: it.pen === "highlighter" ? "square" : "round" }], texts: [] };
 }
 
+// A comment whose text shows on the page in a box: Leader, or a cloud/box/freehand with Note = Visible.
+export function hasNoteBox(it) {
+  return it.kind === "comment" && (it.ctype === "leader" || ((it.ctype === "box" || it.ctype === "free") && it.note === "visible" && it.tw != null));
+}
+
+// A cloud with Note = None: no text, no pin.
+export function isBareCloud(it) {
+  return it.kind === "comment" && (it.ctype === "box" || it.ctype === "free") && it.note === "none";
+}
+
+// Bounding box of the shape a box or freehand comment draws.
+export function cloudBox(it) {
+  if (it.ctype === "box") return { x0: Math.min(it.x0, it.x1), y0: Math.min(it.y0, it.y1), x1: Math.max(it.x0, it.x1), y1: Math.max(it.y0, it.y1) };
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < it.pts.length; i += 2) {
+    x0 = Math.min(x0, it.pts[i]); x1 = Math.max(x1, it.pts[i]);
+    y0 = Math.min(y0, it.pts[i + 1]); y1 = Math.max(y1, it.pts[i + 1]);
+  }
+  return { x0, y0, x1, y1 };
+}
+
+// Where a visible note's line meets the cloud: the point of the cloud's box nearest the text box.
+export function noteTip(it) {
+  if (it.ctype === "leader") return [it.ax, it.ay];
+  const b = cloudBox(it);
+  const cx = it.tx + it.tw / 2, cy = it.ty + it.th / 2;
+  return [Math.max(b.x0, Math.min(cx, b.x1)), Math.max(b.y0, Math.min(cy, b.y1))];
+}
+
+// Puts a visible note's text box just above its cloud (below it when there's no room above).
+export function placeNoteBox(it, unit) {
+  const b = cloudBox(it);
+  const gap = unit * 0.03;
+  it.tx = b.x0;
+  it.ty = b.y0 - it.th - gap;
+  if (it.ty < 0) it.ty = b.y1 + gap;
+}
+
+function noteBoxParts(it, unit, w, color, paths, texts) {
+  const { tx, ty, tw, th } = it;
+  const [ax, ay] = noteTip(it);
+  const ex = Math.max(tx, Math.min(ax, tx + tw)), ey = Math.max(ty, Math.min(ay, ty + th));
+  let sx = ex, sy = ey;
+  if (ax >= tx && ax <= tx + tw && ay >= ty && ay <= ty + th) { sx = tx; sy = ty + th / 2; }
+  paths.push({ cmds: [["M", sx, sy], ["L", ax, ay]], stroke: color, w });
+  paths.push(headOpen(ax, ay, ax - sx, ay - sy, Math.max(w * 6, unit * 0.01), color, w));
+  paths.push({ cmds: polyCmds([tx, ty, tx + tw, ty, tx + tw, ty + th, tx, ty + th], true), stroke: color, w: w * 0.8, fill: "#FFFFFF", fillOpacity: 1 });
+  const pad = it.fs * 0.35;
+  const lines = String(it.text || "").split("\n");
+  lines.forEach((t, i) => texts.push({ text: t, x: tx + pad, y: ty + pad + it.fs * (0.5 + i * 1.2), size: it.fs, color, anchor: "start", baseline: "middle" }));
+}
+
 export function commentDrawable(it, unit) {
   const color = it.color;
   const w = it.w || unit * 0.0018;
@@ -343,18 +395,8 @@ export function commentDrawable(it, unit) {
     paths.push({ cmds: it.cloud ? cloudCmds(pts, cr) : polyCmds(pts, true), stroke: color, w, fill: color, fillOpacity: 0.06 });
   } else if (it.ctype === "free") {
     paths.push({ cmds: it.cloud ? cloudCmds(it.pts, cr) : polyCmds(it.pts, true), stroke: color, w, fill: color, fillOpacity: 0.06 });
-  } else if (it.ctype === "leader") {
-    const { ax, ay, tx, ty, tw, th } = it;
-    const ex = Math.max(tx, Math.min(ax, tx + tw)), ey = Math.max(ty, Math.min(ay, ty + th));
-    let sx = ex, sy = ey;
-    if (ax >= tx && ax <= tx + tw && ay >= ty && ay <= ty + th) { sx = tx; sy = ty + th / 2; }
-    paths.push({ cmds: [["M", sx, sy], ["L", ax, ay]], stroke: color, w });
-    paths.push(headOpen(ax, ay, ax - sx, ay - sy, Math.max(w * 6, unit * 0.01), color, w));
-    paths.push({ cmds: polyCmds([tx, ty, tx + tw, ty, tx + tw, ty + th, tx, ty + th], true), stroke: color, w: w * 0.8, fill: "#FFFFFF", fillOpacity: 1 });
-    const pad = it.fs * 0.35;
-    const lines = String(it.text || "").split("\n");
-    lines.forEach((t, i) => texts.push({ text: t, x: tx + pad, y: ty + pad + it.fs * (0.5 + i * 1.2), size: it.fs, color, anchor: "start", baseline: "middle" }));
   }
+  if (hasNoteBox(it)) noteBoxParts(it, unit, w, color, paths, texts);
   return { paths, texts };
 }
 
@@ -382,6 +424,7 @@ export function itemBounds(it, unit, pt = 1) {
     if (it.ctype === "box") pts = [it.x0, it.y0, it.x1, it.y1];
     else if (it.ctype === "free") pts = it.pts;
     else pts = [it.ax, it.ay, it.tx, it.ty, it.tx + it.tw, it.ty + it.th];
+    if (it.ctype !== "leader" && hasNoteBox(it)) pts = [...pts, it.tx, it.ty, it.tx + it.tw, it.ty + it.th];
   } else {
     const d = shapeDrawable(it, unit, pt);
     pts = [];
