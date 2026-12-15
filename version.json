@@ -1,11 +1,12 @@
 {
-  "version": "1.8.0",
-  "file": "TesseractPDFTools-Setup-1.8.0.exe",
+  "version": "1.9.0",
+  "file": "TesseractPDFTools-Setup-1.9.0.exe",
   "size_mb": 33.8,
-  "sha256": "aa70f6a46b07de32b756816b738baa9fbe009cf4d416126bf4721b1bbb3905a5",
-  "date": "2026-12-11",
+  "sha256": "7b5548cce2ce122fcf26955771d1e58eef004c50765efdf47b13b8a03b98d3f2",
+  "date": "2026-12-15",
   "notes": [
-    "Text recognition (OCR) removed: Recognize Text and Remove Recognized Text are gone, as in the phone app. Select Text, Copy, Find and Export Text still work on text a PDF already has",
-    "Same features as the phone app 1.10.1"
+    "Comments: new Note choice for rectangle and freehand comments (Comment menu): No Note for a plain revision cloud, Visible on Page to show the text in a box with an arrow, or Hidden for the comment icon as before",
+    "A cloud with a visible note stays together: delete, recolour or edit either one and both follow",
+    "Same features as the phone app 1.11.0"
   ]
 }
