@@ -567,6 +567,7 @@ export class Viewer {
   /* ---------- gestures ---------- */
 
   onTouchStart(e) {
+    if (this.hooks.onTouchCount) this.hooks.onTouchCount(e.touches.length);
     if (e.touches.length === 2) {
       if (this.hooks.onPinchStart) this.hooks.onPinchStart();
       const [a, b] = e.touches;
@@ -593,6 +594,7 @@ export class Viewer {
   }
 
   onTouchMove(e) {
+    if (this.hooks.onTouchCount) this.hooks.onTouchCount(e.touches.length);
     const pz = this.pinch;
     if (pz && e.touches.length >= 2) {
       if (e.cancelable) e.preventDefault();
@@ -616,6 +618,7 @@ export class Viewer {
   }
 
   onTouchEnd(e) {
+    if (this.hooks.onTouchCount) this.hooks.onTouchCount(e.touches.length);
     const pz = this.pinch;
     if (pz) {
       if (e.touches.length >= 2) return;

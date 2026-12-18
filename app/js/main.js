@@ -21,7 +21,7 @@ import { openPrint } from "./print.js";
 import { rememberFile, listRecent, recentFile, forgetRecent, clearRecent, when } from "./recent.js";
 import { hydrateIcons, initHistory, pushLayer, closeLayer, confirmDialog, choiceDialog, passwordDialog, toast, busy, openMenu, openSheet, h, esc, icon, switchHTML } from "./ui.js";
 
-const APP_VERSION = "1.11.0";
+const APP_VERSION = "1.11.1";
 const $ = (id) => document.getElementById(id);
 
 const home = $("home");

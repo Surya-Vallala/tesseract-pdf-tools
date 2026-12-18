@@ -54,7 +54,11 @@ export class Markup {
     this.penSeen = false;
     this.sel = null; // { key, id }
     this.g = null;   // current gesture
-    this.touches = new Set();
+    // Fingers that are down right now: pointerId -> when it was last seen. A finger whose "up" never
+    // arrives (a system gesture, palm rejection, the app being switched away) must not block drawing
+    // for good, so entries are also dropped when the touch events say fewer fingers are down, when
+    // the app is hidden, and when they have been silent for a while (see syncTouches).
+    this.touches = new Map();
     this.selUI = null;
 
     const root = viewer.root;
@@ -63,12 +67,37 @@ export class Markup {
     root.addEventListener("pointerup", (e) => this.up(e));
     root.addEventListener("pointercancel", (e) => this.up(e, true));
     root.addEventListener("contextmenu", (e) => { if (this.active) e.preventDefault(); });
+    // A finger lifted somewhere that the viewer doesn't hear (over the toolbar, say) still counts as lifted.
+    const lifted = (e) => { if (e.pointerType === "touch") this.touches.delete(e.pointerId); };
+    window.addEventListener("pointerup", lifted, true);
+    window.addEventListener("pointercancel", lifted, true);
+    window.addEventListener("blur", () => this.touches.clear());
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) { this.touches.clear(); this.cancelGesture(); }
+    });
     toolbar.addEventListener("click", (e) => {
       const b = e.target.closest("[data-tool]");
       if (b) this.setTool(b.dataset.tool, { fromBar: true });
     });
     viewer.hooks.onPinchStart = () => this.cancelGesture();
+    viewer.hooks.onTouchCount = (n) => this.syncTouches(n);
     viewer.hooks.onLayout = () => this.drawSelection();
+  }
+
+  // The touch events always say how many fingers are really on the screen. If the list holds more
+  // than that, the extra (least recently seen) ones are stale and are dropped.
+  syncTouches(n) {
+    if (n === 0) { this.touches.clear(); return; }
+    while (this.touches.size > n) {
+      let oldest = null, ot = Infinity;
+      for (const [id, t] of this.touches) if (t < ot) { ot = t; oldest = id; }
+      this.touches.delete(oldest);
+    }
+  }
+
+  // Drops fingers not heard from for a long time (their "up" was lost).
+  pruneTouches(now) {
+    for (const [id, t] of this.touches) if (now - t > 5000) this.touches.delete(id);
   }
 
   get doc() { return this.getDoc(); }
@@ -1159,9 +1188,16 @@ export class Markup {
   down(e) {
     if (!this.active) return;
     if (e.target.closest(".floatbar, .composer, .pin, .pin-area, .draw-hint")) return;
-    if (e.pointerType === "touch") this.touches.add(e.pointerId);
-    if (e.pointerType === "pen") this.penSeen = true;
-    if (this.touches.size > 1) { this.cancelGesture(); return; }
+    if (e.pointerType === "touch") {
+      const now = performance.now();
+      this.pruneTouches(now);
+      this.touches.set(e.pointerId, now);
+    } else {
+      // The pen (or a mouse) is never held back by fingers: any still listed are a resting palm or lost.
+      this.touches.clear();
+      if (e.pointerType === "pen") this.penSeen = true;
+    }
+    if (e.pointerType === "touch" && this.touches.size > 1) { this.cancelGesture(); return; }
     if (e.button > 0) return;
     if (this.composer) { this.closeComposer(); return; }
     const vit = this.viewer.pageAt(e.clientX, e.clientY);
@@ -1239,6 +1275,7 @@ export class Markup {
   }
 
   move(e) {
+    if (e.pointerType === "touch" && this.touches.has(e.pointerId)) this.touches.set(e.pointerId, performance.now());
     const g = this.g;
     if (!g || e.pointerId !== g.id) return;
     const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];

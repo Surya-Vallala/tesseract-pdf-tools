@@ -1,14 +1,14 @@
 {
-  "version": "1.11.0",
-  "versionCode": 11100,
-  "file": "TesseractPDF-1.11.0.apk",
-  "url": "https://surya-vallala.github.io/tesseract-pdf-tools/android/TesseractPDF-1.11.0.apk",
+  "version": "1.11.1",
+  "versionCode": 11101,
+  "file": "TesseractPDF-1.11.1.apk",
+  "url": "https://surya-vallala.github.io/tesseract-pdf-tools/android/TesseractPDF-1.11.1.apk",
   "size_mb": 11.7,
-  "sha256": "cda7ff3f7e4973215c4480431379799395b10c234c8ea2554b51471f54f9461c",
-  "date": "2026-12-15",
+  "sha256": "7702265cb29f8094d634f974d4d238c9425264e0abadd4fd8b11b57f11fd7e24",
+  "date": "2026-12-18",
   "notes": [
-    "Comments: new Note choice for Box and Freehand comments: No note for a plain revision cloud, Visible to show the text on the page in a box with an arrow, or Hidden for the comment icon as before",
-    "From 1.10.1: text recognition removed; copies of opened files kept out of Android backup",
+    "Fix: Mark up no longer stops drawing after pinching and panning with two fingers. Pen and finger both keep working, even if the phone loses track of a finger",
+    "From 1.11.0: Comment Note choice for Box and Freehand comments (No note, Visible, Hidden)",
     "Same features as the Google Play version"
   ]
 }
